@@ -1,0 +1,520 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AJ | Data Scientist Terminal</title>
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
+    <style>
+        /* --- CSS VARIABLES & THEMES --- */
+        :root {
+            /* Default (Classic Terminal) */
+            --bg-color: #0c0c0c;
+            --text-color: #00ff66; 
+            --prompt-color: #00bfff;
+            --error-color: #ff4444;
+            --link-color: #ffffff;
+            --dim-color: #555;
+            --font-stack: 'JetBrains Mono', monospace;
+        }
+
+        /* Cyberpunk Theme */
+        body.cyberpunk {
+            --bg-color: #050014;
+            --text-color: #ff0099;
+            --prompt-color: #00e5ff;
+            --error-color: #fffc33;
+            --link-color: #fff;
+            --dim-color: #6a006a;
+        }
+
+        /* Ubuntu Theme */
+        body.ubuntu {
+            --bg-color: #300a24;
+            --text-color: #ffffff;
+            --prompt-color: #E95420;
+            --error-color: #ffcccc;
+            --link-color: #772953;
+            --dim-color: #aea79f;
+        }
+
+        /* Matrix Theme (just colors) */
+        body.matrix-theme {
+            --bg-color: #000000;
+            --text-color: #00FF00;
+            --prompt-color: #008F11;
+            --error-color: #003300;
+            --link-color: #ccffcc;
+            --dim-color: #004400;
+        }
+
+        /* --- GLOBAL LAYOUT --- */
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        body, html {
+            height: 100%;
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            font-family: var(--font-stack);
+            font-size: 16px;
+            overflow: hidden; 
+        }
+
+        #terminal-container {
+            height: 100%;
+            padding: 20px;
+            overflow-y: auto; 
+            display: flex;
+            flex-direction: column;
+            position: relative;
+            z-index: 10; /* Above matrix canvas */
+        }
+
+        /* Scrollbar */
+        #terminal-container::-webkit-scrollbar { width: 8px; }
+        #terminal-container::-webkit-scrollbar-track { background: var(--bg-color); }
+        #terminal-container::-webkit-scrollbar-thumb { background: var(--dim-color); border-radius: 4px; }
+
+        /* --- OUTPUT STYLING --- */
+        #output {
+            white-space: pre-wrap; 
+            flex-grow: 1;
+            padding-bottom: 10px;
+        }
+        .log-entry { margin-bottom: 8px; line-height: 1.5; }
+        .command-echo { color: var(--dim-color); }
+        .error { color: var(--error-color); }
+        .success { color: var(--text-color); font-weight: bold; }
+
+        /* Links & Interactive Items */
+        .directory { color: var(--prompt-color); font-weight: bold; cursor: pointer; }
+        .directory:hover { text-decoration: underline; }
+        
+        .file { color: var(--text-color); cursor: pointer; }
+        .file:hover { text-decoration: underline; background: rgba(255,255,255,0.1); }
+        
+        .external-link { color: var(--link-color); cursor: pointer; font-weight: bold; }
+        .external-link:hover { background-color: var(--text-color); color: var(--bg-color); }
+
+        .terminal-link { color: var(--link-color); text-decoration: underline; cursor: pointer; }
+        .terminal-link:hover { background-color: var(--text-color); color: var(--bg-color); text-decoration: none; }
+
+        /* --- INPUT LINE --- */
+        #input-line { display: flex; align-items: center; margin-top: 10px; }
+        #prompt { color: var(--prompt-color); margin-right: 10px; white-space: nowrap; }
+        #command-input {
+            background: transparent; border: none; color: var(--text-color);
+            font-family: var(--font-stack); font-size: 16px; flex-grow: 1;
+            outline: none; caret-color: var(--text-color); 
+        }
+
+        /* --- MATRIX CANVAS OVERLAY --- */
+        #matrix-canvas {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            z-index: 5; /* Behind terminal text usually, but we will hide terminal when active */
+            display: none;
+            pointer-events: auto; /* Catch clicks to exit */
+            background: black;
+        }
+
+        /* --- VIM MODE OVERLAY --- */
+        #vim-overlay {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: var(--bg-color); color: var(--text-color);
+            z-index: 100; display: none; padding: 10px;
+            font-family: var(--font-stack);
+        }
+        .vim-tildes { color: var(--prompt-color); font-weight: bold; margin-right: 10px;}
+        #vim-message {
+            position: absolute; bottom: 0; left: 0; width: 100%;
+            background: #333; color: white; padding: 5px; font-weight: bold;
+        }
+
+        /* --- BOOT LOADER --- */
+        .loading-bar { display: inline-block; width: 200px; height: 10px; background: #333; position: relative; overflow: hidden; }
+        .loading-progress {
+            position: absolute; top: 0; left: 0; height: 100%;
+            background: var(--text-color); width: 0%;
+            animation: load 2s ease-in-out forwards;
+        }
+        @keyframes load { to { width: 100%; } }
+
+    </style>
+</head>
+<body>
+
+    <canvas id="matrix-canvas"></canvas>
+
+    <div id="vim-overlay">
+        <div>
+            <span class="vim-tildes">~</span><br>
+            <span class="vim-tildes">~</span><br>
+            <span class="vim-tildes">~</span><br>
+            <span class="vim-tildes">~</span>   VIM - Vi IMproved<br>
+            <span class="vim-tildes">~</span><br>
+            <span class="vim-tildes">~</span>   version 8.2<br>
+            <span class="vim-tildes">~</span>   by Bram Moolenaar et al.<br>
+            <span class="vim-tildes">~</span><br>
+            <span class="vim-tildes">~</span>   Type :q&lt;Enter&gt; to exit (Simulated)<br>
+            <span class="vim-tildes">~</span><br>
+        </div>
+        <div id="vim-message">-- INSERT --</div>
+    </div>
+
+    <div id="terminal-container" onclick="document.getElementById('command-input').focus()">
+        <div id="output"></div>
+        <div id="input-line" style="display:none;"> 
+            <span id="prompt">visitor@ajvdata:~$</span>
+            <input type="text" id="command-input" autocomplete="off" spellcheck="false" autofocus>
+        </div>
+    </div>
+
+    <script>
+        // ===========================
+        // 1. FILE SYSTEM & DATA
+        // ===========================
+        const bioText = `Hello! I'm AJ, a data scientist with a passion for uncovering insights and solving puzzles hidden within data. I'm actively seeking new opportunities to leverage my skills and contribute to impactful projects.
+
+\u2500\u2500 About me \u2500\u2500
+I am a highly motivated learner with a solid foundation in data analysis, machine learning, and statistical modeling. I am constantly learning and exploring new techniques to extract meaningful information from data.
+
+\u2500\u2500 Skills \u2500\u2500
+* Programming Languages: Python (pandas, NumPy, scikit-learn, TensorFlow), SQL
+* Data Analysis: Exploratory Data Analysis, Feature Engineering
+* Machine Learning: Supervised and Unsupervised Learning Techniques
+* Data Visualization: Creating clear and informative visualizations using matplot-lib and other visualisation libaries`;
+
+        const fileSystem = {
+            "~": {
+                type: "dir",
+                content: {
+                    "about": {
+                        type: "dir",
+                        content: {
+                            "bio.txt": { type: "file", content: bioText }
+                        }
+                    },
+                    "projects": {
+                        type: "dir",
+                        content: {
+                            "counter-strike-analysis": { 
+                                type: "link", 
+                                target: "https://github.com/theAjforce/counterstrike/blob/main/rain_notebook.ipynb" 
+                            },
+                            "recommendation-system": { 
+                                type: "link", 
+                                target: "https://github.com/theAjforce/ds-mod-2-0924-code-solutions/tree/recommendation-systems-project/recommendation-systems-project" 
+                            },
+                            "github_profile": { 
+                                type: "link", 
+                                target: "https://github.com/theAjforce?tab=overview&from=2026-02-01&to=2026-02-02" 
+                            }
+                        }
+                    },
+                    "contact": {
+                        type: "dir",
+                        content: {
+                            "email.txt": { type: "file", content: "ajvillegas@ajvdata.com" }
+                        }
+                    },
+                    "welcome.msg": { 
+                        type: "file", 
+                        content: "Welcome to my website! Feel free to explore by either clicking through the directory or by using the site like a Bash terminal and typing in commands.\n\nEither way, make sure you type 'help' for any commands you might have missed ;)" 
+                    }
+                }
+            }
+        };
+
+        // ===========================
+        // 2. STATE & DOM ELEMENTS
+        // ===========================
+        let currentPathStr = "~";
+        let currentDirObj = fileSystem["~"];
+        const pathHistory = ["~"]; 
+
+        const outputDiv = document.getElementById('output');
+        const inputLine = document.getElementById('input-line');
+        const commandInput = document.getElementById('command-input');
+        const promptSpan = document.getElementById('prompt');
+        const container = document.getElementById('terminal-container');
+        const body = document.body;
+
+        // ===========================
+        // 3. CORE FUNCTIONS
+        // ===========================
+        function scrollToBottom() { container.scrollTop = container.scrollHeight; }
+
+        function printToScreen(text, className = "") {
+            const entry = document.createElement('div');
+            entry.className = "log-entry " + className;
+            entry.innerHTML = text; 
+            outputDiv.appendChild(entry);
+            scrollToBottom();
+        }
+
+        function updatePrompt() { 
+            promptSpan.textContent = `visitor@ajvdata:${currentPathStr}$`; 
+        }
+
+        // Global handler for clicking items
+        window.handleTerminalClick = function(cmd, arg) {
+            printToScreen(`${promptSpan.textContent} ${cmd} ${arg}`, "command-echo");
+            if (commands[cmd]) commands[cmd](arg);
+        };
+
+        window.openLink = function(url, name) {
+            printToScreen(`${promptSpan.textContent} open ${name}`, "command-echo");
+            printToScreen(`Opening ${url}...`, "success");
+            window.open(url, '_blank');
+        };
+
+        // ===========================
+        // 4. COMMAND LOGIC
+        // ===========================
+        const commands = {
+            // --- STANDARD COMMANDS ---
+            help: () => {
+                printToScreen(`
+<span class="success">Standard Commands:</span>
+  ls              List contents
+  cd [dir]        Navigate directories
+  cat [file]      Read file
+  open [link]     Open external link
+  clear           Clear screen
+
+<span class="success">Customization:</span>
+  theme [name]    Switch theme (cyberpunk, ubuntu, matrix)
+  matrix          Enter the Matrix
+
+<span class="success">Easter Eggs:</span>
+  sudo, rm -rf, vim
+`);
+            },
+            
+            clear: () => { outputDiv.innerHTML = ''; },
+            
+            whoami: () => { printToScreen("visitor (Data Scientist Viewer)"); },
+
+            ls: () => {
+                let outputHtml = "";
+                // Back navigation
+                if (currentPathStr !== "~") {
+                    outputHtml += `<span class="directory" onclick="handleTerminalClick('cd', '..')">back/</span><br>`;
+                }
+                
+                for (const key in currentDirObj.content) {
+                    const item = currentDirObj.content[key];
+                    if (item.type === 'dir') {
+                        outputHtml += `<span class="directory" onclick="handleTerminalClick('cd', '${key}')">${key}/</span>  `;
+                    } else if (item.type === 'link') {
+                        outputHtml += `<span class="external-link" onclick="openLink('${item.target}', '${key}')">${key} -></span>  `;
+                    } else {
+                        outputHtml += `<span class="file" onclick="handleTerminalClick('cat', '${key}')">${key}</span>  `;
+                    }
+                }
+                printToScreen(outputHtml || "(empty)");
+            },
+
+            cd: (dirname) => {
+                if (!dirname || dirname === "~") {
+                    currentPathStr = "~"; currentDirObj = fileSystem["~"]; pathHistory.length = 1;
+                } else if (dirname === "..") {
+                    if (pathHistory.length > 1) {
+                        pathHistory.pop();
+                        let tempDir = fileSystem["~"];
+                        const parts = pathHistory[pathHistory.length - 1].replace("~/", "").split("/");
+                        if (parts[0] !== "~") parts.forEach(p => { if(p) tempDir = tempDir.content[p] });
+                        currentDirObj = tempDir;
+                        currentPathStr = pathHistory[pathHistory.length - 1];
+                    }
+                } else {
+                    const target = currentDirObj.content[dirname];
+                    if (target) {
+                        if (target.type === 'dir') {
+                            currentDirObj = target;
+                            currentPathStr = (currentPathStr === "~") ? `~/${dirname}` : `${currentPathStr}/${dirname}`;
+                            pathHistory.push(currentPathStr);
+                        } else if (target.type === 'link') {
+                             printToScreen(`Error: '${dirname}' is an external link. Click it or use 'open ${dirname}'.`, "error");
+                             return;
+                        } else {
+                            printToScreen(`cd: ${dirname}: Not a directory`, "error");
+                            return;
+                        }
+                    } else { return printToScreen(`cd: ${dirname}: No such directory`, "error"); }
+                }
+                updatePrompt();
+                commands.ls();
+            },
+
+            cat: (filename) => {
+                if (currentDirObj.content[filename]?.type === 'file') {
+                    printToScreen(currentDirObj.content[filename].content);
+                } else { printToScreen(`cat: ${filename}: No such file`, "error"); }
+            },
+            
+            open: (linkName) => {
+                 const target = currentDirObj.content[linkName];
+                 if (target && target.type === 'link') {
+                     printToScreen(`Opening ${target.target}...`, "success");
+                     window.open(target.target, '_blank');
+                 } else {
+                     printToScreen(`open: ${linkName}: No such external link found here`, "error");
+                 }
+            },
+
+            // --- CUSTOMIZATION ---
+            theme: (name) => {
+                if (!name) return printToScreen("Usage: theme [cyberpunk|ubuntu|matrix]", "error");
+                body.className = ""; // Reset
+                if (name === "cyberpunk") body.classList.add("cyberpunk");
+                else if (name === "ubuntu") body.classList.add("ubuntu");
+                else if (name === "matrix") body.classList.add("matrix-theme");
+                else return printToScreen("Unknown theme. Reverting to default.", "error");
+                
+                printToScreen(`Theme changed to: ${name}`, "success");
+            },
+
+            matrix: () => {
+                printToScreen("Wake up, Neo...", "success");
+                startMatrixEffect();
+            },
+
+            // --- EASTER EGGS ---
+            sudo: () => {
+                printToScreen("Permission denied: You are not AJ.", "error");
+            },
+            
+            "rm": (args) => {
+                if (args.includes("-rf")) {
+                    printToScreen("WARNING: SYSTEM CRITICAL ERROR...", "error");
+                    setTimeout(() => printToScreen("Just kidding. I keep backups.", "success"), 2000);
+                } else {
+                    printToScreen("Usage: rm -rf / (Do not actually do this)", "command-echo");
+                }
+            },
+
+            vim: () => {
+                const vimOverlay = document.getElementById('vim-overlay');
+                vimOverlay.style.display = 'block';
+                inputLine.style.display = 'none'; // Disable terminal input
+                
+                // Add listener to exit
+                const exitHandler = (e) => {
+                    if (e.key === ":" && !vimOverlay.innerHTML.includes(":q")) {
+                        // User typed :, show hints
+                        document.getElementById('vim-message').innerText = ":q to quit";
+                    }
+                    if (e.key === "q" && document.getElementById('vim-message').innerText.includes(":q")) {
+                        vimOverlay.style.display = 'none';
+                        inputLine.style.display = 'flex';
+                        commandInput.focus();
+                        printToScreen("Vim session closed.", "command-echo");
+                        document.removeEventListener('keydown', exitHandler);
+                    }
+                };
+                document.addEventListener('keydown', exitHandler);
+                
+                // Simple click to exit fallback
+                vimOverlay.onclick = () => {
+                    vimOverlay.style.display = 'none';
+                    inputLine.style.display = 'flex';
+                    commandInput.focus();
+                }
+            }
+        };
+
+        // ===========================
+        // 5. INPUT LISTENER
+        // ===========================
+        commandInput.addEventListener('keydown', function(e) {
+            if (e.key === 'Enter') {
+                const raw = this.value;
+                const parts = raw.trim().split(" ");
+                const cmd = parts[0].toLowerCase();
+                const args = parts.slice(1).join(" "); // Rejoin rest of arguments
+
+                printToScreen(`${promptSpan.textContent} ${raw}`, "command-echo");
+                this.value = '';
+
+                if (commands[cmd]) commands[cmd](args);
+                else if (cmd !== "") printToScreen(`Command not found: ${cmd}`, "error");
+                
+                scrollToBottom();
+            }
+        });
+
+        // ===========================
+        // 6. MATRIX EFFECT LOGIC
+        // ===========================
+        function startMatrixEffect() {
+            const canvas = document.getElementById('matrix-canvas');
+            const ctx = canvas.getContext('2d');
+            const terminal = document.getElementById('terminal-container');
+            
+            canvas.style.display = 'block';
+            terminal.style.display = 'none'; // Hide terminal
+            
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+
+            const chars = "01010101AZ";
+            const fontSize = 16;
+            const columns = canvas.width / fontSize;
+            const drops = Array(Math.floor(columns)).fill(1);
+
+            function drawMatrix() {
+                ctx.fillStyle = "rgba(0, 0, 0, 0.05)";
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+                ctx.fillStyle = "#0F0";
+                ctx.font = fontSize + "px monospace";
+
+                for(let i = 0; i < drops.length; i++) {
+                    const text = chars[Math.floor(Math.random()*chars.length)];
+                    ctx.fillText(text, i*fontSize, drops[i]*fontSize);
+                    if(drops[i]*fontSize > canvas.height && Math.random() > 0.975) drops[i] = 0;
+                    drops[i]++;
+                }
+                if (canvas.style.display === 'block') requestAnimationFrame(drawMatrix);
+            }
+            drawMatrix();
+
+            // Click to exit
+            canvas.onclick = () => {
+                canvas.style.display = 'none';
+                terminal.style.display = 'flex';
+                // commands.clear();
+                printToScreen("Matrix connection severed.", "error");
+                commandInput.focus();
+            };
+        }
+
+        // ===========================
+        // 7. BOOT SEQUENCE
+        // ===========================
+        async function boot() {
+            // CUSTOM CHANGE HERE
+            printToScreen("Initializing ajvdata Kernel...");
+            await new Promise(r => setTimeout(r, 600));
+            printToScreen("Loading Modules... [OK]");
+            printToScreen("Checking File System... [OK]");
+            await new Promise(r => setTimeout(r, 600));
+            printToScreen("Loading Interface: <div class='loading-bar'><div class='loading-progress'></div></div>");
+            await new Promise(r => setTimeout(r, 1500)); 
+            
+            // Clear boot logs
+            outputDiv.innerHTML = '';
+            
+            commands.cat("welcome.msg");
+            printToScreen("-----------------------------------------");
+            commands.ls(); // Show initial files
+            
+            inputLine.style.display = "flex";
+            commandInput.focus();
+        }
+
+        boot();
+
+    </script>
+</body>
+</html>
